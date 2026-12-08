@@ -1807,17 +1807,20 @@ function PeriodeDetail({
     kecil: {
       fs0: 12.5,
       tol: 1.15,
-      nom: 0.96
+      nom: 0.96,
+      wrap: 0
     },
     sedang: {
       fs0: 13,
       tol: 1.5,
-      nom: 1.1
+      nom: 1.1,
+      wrap: 1
     },
     besar: {
       fs0: 14,
       tol: 2.1,
-      nom: 1.25
+      nom: 1.25,
+      wrap: 2
     }
   };
   const [hdr, setHdr] = useState({
@@ -2255,18 +2258,23 @@ function PeriodeDetail({
     });
     const rowsHtml = rowsToPrint.map((r, i) => {
       const c = computed(r);
-      return `<tr${i >= rowsToPrint.length - 3 ? ' style="break-after:avoid;page-break-after:avoid;"' : ""}><td>${i + 1}</td><td>${r.peg_id}</td><td>${r.nama}</td><td>${r.nik}</td><td>${r.npwp || "-"}</td>
+      return `<tr${i >= rowsToPrint.length - 3 ? ' style="break-after:avoid;page-break-after:avoid;"' : ""}><td>${i + 1}</td><td>${r.peg_id}</td><td class="wb">${r.nama}</td><td>${r.nik}</td><td>${r.npwp || "-"}</td>
         ${isInpassing ? `<td>${r.golongan || ""}</td>` : ""}
-        <td>${r.tempat_tugas}</td><td>${r.kab_kota}</td>
+        <td class="wa">${r.tempat_tugas}</td><td class="wb">${r.kab_kota}</td>
         ${periode.bulan_list.map(b => `<td class="num">${fmt(r.bulanValues[b])}</td>`).join("")}
         <td class="num">${fmt(c.total)}</td><td class="num">${fmt(c.pphNominal)}</td><td class="num">${fmt(c.bersih)}</td>
-        <td>${r.nama_rekening}</td><td>${normBank(r.bank)}</td><td>${r.no_rekening}</td></tr>`;
+        <td class="wa">${r.nama_rekening}</td><td>${normBank(r.bank)}</td><td>${r.no_rekening}</td></tr>`;
     }).join("");
+    const wrapLv = (PRINT_PRESET[printSize] || PRINT_PRESET.sedang).wrap || 0;
+    const wrapCss = wrapLv >= 1 ? `
+        #nomTable th { white-space: normal; }
+        #nomTable td.wa${wrapLv >= 2 ? ", #nomTable td.wb" : ""} { white-space: normal; }
+        ${wrapLv >= 2 ? "#nomTable th, #nomTable td { padding: 2px 3px; }" : ""}` : "";
     const bodyHtml = `<style>
         table { font-size: ${(PRINT_PRESET[printSize] || PRINT_PRESET.sedang).nom}vw; }
         @page { size: ${P.w}mm ${P.h}mm; margin: 10mm 10mm 14mm 10mm; @bottom-right { content: counter(page) " dari " counter(pages); font-family: Arial, Helvetica, sans-serif; font-size: 11px; } }
         #nomTable td, #nomTable th { white-space: nowrap; }
-        #nomTable th { padding: 3px 4px; }
+        #nomTable th { padding: 3px 4px; }${wrapCss}
         .jl { display:inline-block; width:11em; white-space:nowrap; }
         .judul div { font-size: ${((PRINT_PRESET[printSize] || PRINT_PRESET.sedang).nom * 1.2).toFixed(2)}vw; }
       </style>
@@ -2897,208 +2905,6 @@ function PeriodeDetail({
     const blob = await D.Packer.toBlob(doc);
     downloadBlob(blob, `Lampiran_SK_${periode.nama_periode.replace(/\s+/g, "_")}_${periode.kategori}.docx`);
   }
-
-  async function exportLaporanWord() {
-    if (!window.docx) { toast("Modul Word sedang memuat, coba lagi sesaat"); return; }
-    if (validRows.length === 0) { toast("Belum ada data penerima"); return; }
-    const D = window.docx;
-    const isInp = periode.kategori === "inpassing";
-    const katText = isInp ? "Inpassing" : "Belum Inpassing";
-    const rp = n => "Rp" + fmt(n);
-    const BLN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
-    const tglID = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || ""); return m ? Number(m[3]) + " " + BLN[Number(m[2]) - 1] + " " + m[1] : "........................"; };
-    const hariIni = tglID(todayISO());
-    const bulanArr = periode.bulan_list || [];
-    const bulanLabel = bulanArr.map(b => b.charAt(0) + b.slice(1).toLowerCase()).join(", ");
-    const jenisText = periode.jenis === "susulan" ? "Susulan ke-" + (periode.susulan_ke || 1) : "Reguler";
-    const hasDes = bulanArr.some(b => String(b).toUpperCase() === "DESEMBER");
-    const agg = list => list.reduce((a, r) => { const c = computed(r); a.n++; a.total += c.total; a.pph += c.pphNominal; a.bersih += c.bersih; return a; }, { n: 0, total: 0, pph: 0, bersih: 0 });
-    const all = agg(validRows);
-    const W = 9638;
-    const run = (t, o) => new D.TextRun({ text: t, font: "Times New Roman", size: 22, ...(o || {}) });
-    const para = (t, o) => new D.Paragraph({ children: italicRuns(D, t, { size: 22 }), alignment: D.AlignmentType.JUSTIFIED, spacing: { after: 120, line: 300 }, ...(o || {}) });
-    const h1 = t => new D.Paragraph({ children: [run(t, { bold: true })], spacing: { before: 280, after: 120 }, keepNext: true });
-    const h2 = t => new D.Paragraph({ children: [run(t, { bold: true })], spacing: { before: 160, after: 80 }, keepNext: true });
-    const bullet = t => new D.Paragraph({ children: italicRuns(D, t, { size: 22 }), bullet: { level: 0 }, spacing: { after: 60 } });
-    const border = { style: D.BorderStyle.SINGLE, size: 4, color: "000000" };
-    const borders = { top: border, bottom: border, left: border, right: border };
-    function tbl(headers, widths, bodyRows, opts) {
-      opts = opts || {};
-      const cell = (t, i, head, bold) => new D.TableCell({
-        borders, width: { size: widths[i], type: D.WidthType.DXA },
-        shading: head ? { type: D.ShadingType.CLEAR, fill: "D9E2F3" } : undefined,
-        margins: { top: 40, bottom: 40, left: 80, right: 80 },
-        children: [new D.Paragraph({ alignment: (opts.right || []).includes(i) && !head ? D.AlignmentType.RIGHT : (head ? D.AlignmentType.CENTER : D.AlignmentType.LEFT), children: [run(String(t == null ? "" : t), { size: 20, bold: head || bold })] })]
-      });
-      return new D.Table({
-        width: { size: widths.reduce((a, b) => a + b, 0), type: D.WidthType.DXA }, columnWidths: widths,
-        rows: [new D.TableRow({ tableHeader: true, children: headers.map((h, i) => cell(h, i, true)) }),
-          ...bodyRows.map(r => new D.TableRow({ cantSplit: true, children: r.cells.map((t, i) => cell(t, i, false, r.bold)) }))]
-      });
-    }
-    const spacer = () => new D.Paragraph({ children: [], spacing: { after: 80 } });
-    const aggRow = (label, a, bold) => ({ cells: [label, fmt(a.n), fmt(a.total), fmt(a.pph), fmt(a.bersih)], bold });
-
-    // ---- agregasi ----
-    const perKel = batchNumbers.map(b => ({ b, a: agg(validRows.filter(r => (r.kelompok_pencairan || 1) === b)) }));
-    const kabMap = {};
-    validRows.forEach(r => { const k = r.kab_kota || "(Kab/Kota belum diisi)"; (kabMap[k] = kabMap[k] || []).push(r); });
-    const perKab = Object.keys(kabMap).sort((x, y) => cmpText(x, y)).map(k => ({ k, a: agg(kabMap[k]) }));
-    const withNpwp = validRows.filter(r => r.npwp && String(r.npwp).trim());
-    const noNpwp = validRows.filter(r => !(r.npwp && String(r.npwp).trim()));
-    const aN = agg(withNpwp), aT = agg(noNpwp);
-    const noRek = validRows.filter(r => !r.no_rekening || !r.bank || !r.nama_rekening);
-    const noNik = validRows.filter(r => !r.nik);
-    const madrasahSet = new Set(validRows.map(r => r.tempat_tugas || "").filter(Boolean));
-    const perBulan = bulanArr.map(b => ({ b, tot: validRows.reduce((x, r) => x + Number(r.bulanValues[b] || 0), 0), nol: validRows.filter(r => Number(r.bulanValues[b]) === 0).length }));
-    const golMap = {};
-    validRows.forEach(r => { const g = isInp ? (r.golongan || "(belum diisi)") : "Flat " + rp(NOMINAL_BUKAN_INPASSING); (golMap[g] = golMap[g] || []).push(r); });
-    const perGol = Object.keys(golMap).sort().map(g => ({ g, a: agg(golMap[g]) }));
-    const nolList = [];
-    validRows.forEach(r => bulanArr.forEach(b => { if (Number(r.bulanValues[b]) === 0) nolList.push([r.nama, r.peg_id, r.kab_kota || "", b]); }));
-    const catList = catatan.list || [];
-    const children = [];
-
-    // ---- judul ----
-    ["LAPORAN PROSES ADMINISTRASI DAN PENYALURAN", "TUNJANGAN PROFESI GURU MADRASAH BUKAN PNS " + (isInp ? "" : "BELUM ") + "INPASSING", "PERIODE " + bulanLabel.toUpperCase() + " TAHUN ANGGARAN " + periode.tahun_anggaran + " (" + jenisText.toUpperCase() + ")"].forEach((t, i) =>
-      children.push(new D.Paragraph({ children: italicRuns(D, t, { size: 24, bold: true }), alignment: D.AlignmentType.CENTER, spacing: { after: i === 2 ? 240 : 40 } })));
-
-    // ---- I ----
-    children.push(h1("I. PENDAHULUAN"));
-    children.push(h2("A. Dasar"));
-    [
-      "Keputusan Direktur Jenderal Pendidikan Islam Nomor 665 Tahun 2026 tentang Petunjuk Teknis Pembayaran Tunjangan Profesi bagi Guru, Kepala dan Pengawas Madrasah.",
-      "Peraturan Menteri Agama Nomor 4 Tahun 2025 tentang Tata Cara Pemberian Tunjangan Profesi Guru Bukan Pegawai Aparatur Sipil Negara pada Kementerian Agama.",
-      "Peraturan Menteri Keuangan Nomor 164/PMK.05/2010 tentang Tata Cara Pembayaran Tunjangan Profesi Guru dan Dosen, Tunjangan Khusus Guru dan Dosen serta Tunjangan Kehormatan Profesor.",
-      "Surat Keputusan Kepala Kantor Wilayah Kementerian Agama Provinsi Aceh Nomor " + (periode.nomor_sk || "........") + " Tahun " + periode.tahun_anggaran + " tanggal " + tglID(periode.tanggal_sk) + " tentang Penerima Tunjangan Profesi Guru Madrasah Bukan PNS " + katText + " Periode " + bulanLabel + " Tahun " + periode.tahun_anggaran + "."
-    ].forEach((t, i) => children.push(new D.Paragraph({ children: italicRuns(D, t, { size: 22 }), numbering: { reference: "dasar", level: 0 }, alignment: D.AlignmentType.JUSTIFIED, spacing: { after: 60 } })));
-    children.push(h2("B. Maksud dan Tujuan"));
-    children.push(para("Laporan ini disusun sebagai bahan pertanggungjawaban dan arsip atas seluruh proses administrasi dan penyaluran Tunjangan Profesi Guru (TPG) Guru Bukan PNS " + katText + " periode " + bulanLabel + " Tahun " + periode.tahun_anggaran + ", sehingga setiap tahapan, dokumen dan angka dapat ditelusuri apabila sewaktu-waktu dilakukan pemeriksaan."));
-    children.push(h2("C. Ketentuan Pokok"));
-    [
-      "Sumber dana TPG guru bukan ASN yang sudah dan belum inpassing adalah DIPA Kantor Wilayah Kementerian Agama Provinsi (Juknis Bab II.A.1).",
-      isInp ? "Guru yang sudah inpassing menerima 1 (satu) kali gaji pokok sesuai SK inpassing tanpa memperhitungkan masa kerja (Juknis Bab II.B.2)." : "Guru yang belum inpassing menerima tunjangan sesuai ketentuan yang berlaku, yaitu " + rp(NOMINAL_BUKAN_INPASSING) + " per bulan (Juknis Bab II.B.3).",
-      "SK Penerima Tunjangan Profesi guru bukan ASN ditandatangani oleh Kepala Kantor Wilayah (Juknis Bab V.B.6b).",
-      "PPh Pasal 21 atas TPG guru bukan ASN dipotong 5% bagi yang memiliki NPWP dan 6% bagi yang tidak memiliki NPWP (Juknis Bab V.E.2)."
-    ].forEach(t => children.push(bullet(t)));
-
-    // ---- II ----
-    children.push(h1("II. IDENTITAS PENCAIRAN"));
-    const idRows = [
-      ["Nama periode", periode.nama_periode], ["Kategori guru", "Guru Bukan PNS " + katText], ["Jenis penerbitan", jenisText],
-      ["Bulan yang dibayarkan", bulanLabel + (bulanArr.length > 1 ? " (rapel " + bulanArr.length + " bulan)" : "")], ["Tahun anggaran", periode.tahun_anggaran],
-      ["MAK", periode.mak || "........................"], ["Nomor SK", periode.nomor_sk || "........................"], ["Tanggal SK", tglID(periode.tanggal_sk)],
-      ["Status data di aplikasi", periode.status === "final" ? "Final (terkunci)" : "Draft (belum difinalisasi)"],
-      ["Periode dibuat di aplikasi", periode.created_at ? tglID(String(periode.created_at).slice(0, 10)) : "-"],
-      ["Jumlah kelompok pencairan", String(batchNumbers.length)], ["Jumlah guru penerima", fmt(all.n) + " orang"], ["Jumlah madrasah", fmt(madrasahSet.size) + " madrasah"], ["Jumlah Kab/Kota", fmt(perKab.length) + " Kab/Kota"],
-      ["Tanggal laporan", hariIni], ["Disusun oleh", getPetugasName() || "........................"]
-    ];
-    children.push(tbl(["Uraian", "Keterangan"], [3200, 6438], idRows.map(r => ({ cells: r }))));
-
-    // ---- III ----
-    children.push(h1("III. PROSES ADMINISTRASI"));
-    children.push(para("Proses administrasi dilaksanakan melalui tahapan berikut. Kolom Hasil diisi otomatis dari data aplikasi; kolom Bukti merujuk pada dokumen yang wajib tersimpan."));
-    const stepRows = [
-      ["1", "Penarikan daftar PEG ID guru layak bayar dari EMIS GTK" + (periode.jenis === "susulan" || (periodeList || []).length > 1 ? " (untuk pencairan lanjutan, PEG ID diambil dari pencairan sebelumnya dan penerima baru ditambahkan)" : ""), fmt(all.n) + " guru tercatat sebagai penerima", "Ekspor EMIS GTK / daftar PEG ID"],
-      ["2", "Pencocokan PEG ID dengan master data guru (nama, madrasah, Kab/Kota, golongan, rekening)", "Seluruh " + fmt(all.n) + " penerima terhubung ke master data", "Master data guru"],
-      ["3", isInp ? "Penetapan nominal berdasarkan golongan inpassing (III/A sampai IV/A)" : "Penetapan nominal flat " + rp(NOMINAL_BUKAN_INPASSING) + " per bulan", perGol.map(x => x.g + ": " + fmt(x.a.n) + " guru").join("; "), isInp ? "SK inpassing yang terdaftar di EMIS GTK" : "Status belum inpassing di EMIS GTK"],
-      ["4", "Penetapan nominal per bulan dan penyesuaian per guru (nilai Rp0 bila tidak memenuhi syarat pada bulan tertentu)", nolList.length ? fmt(nolList.length) + " isian bernilai Rp0 (lihat Bagian IV.E)" : "Tidak ada isian Rp0", "SKAKPT bulanan / catatan petugas"],
-      ["5", "Perhitungan PPh Pasal 21 (5% ber-NPWP, 6% tanpa NPWP) dan jumlah bersih", fmt(aN.n) + " guru ber-NPWP; " + fmt(aT.n) + " guru tanpa NPWP; PPh total " + rp(all.pph), "Data NPWP penerima"],
-      ["6", "Penyusunan SK dan Lampiran SK penerima", "SK Nomor " + (periode.nomor_sk || "........") + " tanggal " + tglID(periode.tanggal_sk), "SK dan Lampiran SK"],
-      ["7", "Verifikasi dan finalisasi data oleh petugas", periode.status === "final" ? "Data telah difinalisasi" : "Data belum difinalisasi", "Rekap dan audit log aplikasi"],
-      ["8", "Penyusunan nominatif pembayaran per kelompok pencairan", fmt(batchNumbers.length) + " nominatif (" + batchNumbers.map(b => "Pencairan " + b).join(", ") + ")", "Nominatif ditandatangani PPK dan Bendahara"],
-      ["9", "Pengajuan pembayaran dan penyaluran oleh KPA/PPK ke rekening guru", "Tanggal transfer: ........................", "SPM/SP2D, bukti transfer"],
-      ["10", "Pemotongan dan penyetoran PPh Pasal 21", "Tanggal setor: ........................", "Bukti potong dan bukti setor pajak"],
-      ["11", "Pengarsipan dan pelaporan", "Diarsipkan secara digital oleh Kanwil (S36e GBASN, Juknis Bab V.B.7d)", "Arsip digital"]
-    ];
-    children.push(tbl(["No", "Tahapan", "Hasil", "Bukti"], [500, 3900, 3238, 2000], stepRows.map(r => ({ cells: r }))));
-
-    // ---- IV ----
-    children.push(h1("IV. HASIL PENYALURAN"));
-    children.push(h2("A. Rekapitulasi per Kelompok Pencairan"));
-    const kHead = ["Uraian", "Jumlah Guru", "Jumlah Total (Rp)", "PPh 21 (Rp)", "Jumlah Bersih (Rp)"];
-    const kW = [2800, 1300, 1900, 1700, 1938];
-    children.push(tbl(kHead, kW, [...perKel.map(x => aggRow("Pencairan " + x.b, x.a)), aggRow("Jumlah", all, true)], { right: [1, 2, 3, 4] }));
-    children.push(spacer());
-    children.push(h2("B. Rekapitulasi per Kabupaten/Kota"));
-    children.push(tbl(["Kab/Kota", "Jumlah Guru", "Jumlah Total (Rp)", "PPh 21 (Rp)", "Jumlah Bersih (Rp)"], kW, [...perKab.map(x => aggRow(x.k, x.a)), aggRow("Jumlah", all, true)], { right: [1, 2, 3, 4] }));
-    children.push(spacer());
-    children.push(h2(isInp ? "C. Rekapitulasi per Golongan Inpassing" : "C. Rekapitulasi Nominal"));
-    children.push(tbl([isInp ? "Golongan" : "Nominal", "Jumlah Guru", "Jumlah Total (Rp)", "PPh 21 (Rp)", "Jumlah Bersih (Rp)"], kW, [...perGol.map(x => aggRow(x.g, x.a)), aggRow("Jumlah", all, true)], { right: [1, 2, 3, 4] }));
-    children.push(spacer());
-    children.push(h2("D. Rincian per Bulan dan Pajak"));
-    children.push(tbl(["Bulan", "Total Dibayarkan (Rp)", "Guru bernilai Rp0"], [3000, 3600, 3038], [...perBulan.map(x => ({ cells: [x.b.charAt(0) + x.b.slice(1).toLowerCase(), fmt(x.tot), fmt(x.nol)] })), { cells: ["Jumlah", fmt(all.total), fmt(nolList.length)], bold: true }], { right: [1, 2] }));
-    children.push(spacer());
-    children.push(tbl(["Status Pajak", "Tarif", "Jumlah Guru", "PPh 21 (Rp)"], [3000, 1500, 2000, 3138], [
-      { cells: ["Memiliki NPWP", "5%", fmt(aN.n), fmt(aN.pph)] }, { cells: ["Tidak memiliki NPWP", "6%", fmt(aT.n), fmt(aT.pph)] }, { cells: ["Jumlah", "", fmt(all.n), fmt(all.pph)], bold: true }], { right: [2, 3] }));
-    children.push(spacer());
-    children.push(h2("E. Guru dengan Nilai Rp0 pada Bulan Tertentu"));
-    if (nolList.length === 0) children.push(para("Tidak ada guru dengan nilai Rp0 pada periode ini."));
-    else children.push(tbl(["No", "Nama", "PEG ID", "Kab/Kota", "Bulan"], [600, 3200, 1900, 2438, 1500], nolList.map((r, i) => ({ cells: [i + 1, ...r] }))));
-    children.push(spacer());
-    children.push(h2("F. Catatan Khusus Pencairan"));
-    if (catList.length === 0) children.push(para("Tidak ada catatan khusus yang dicatat pada aplikasi untuk pencairan ini."));
-    else children.push(tbl(["No", "Pencairan", "Jenis", "Guru", "Catatan"], [500, 1100, 1900, 2800, 3338], catList.map((c, i) => ({ cells: [i + 1, "Pencairan " + (c.kelompok || 1), c.jenis || "", (c.nama_guru || "") + (c.peg_id ? " (" + c.peg_id + ")" : ""), c.catatan || ""] }))));
-
-    // ---- V ----
-    children.push(h1("V. KELENGKAPAN DAN KUALITAS DATA"));
-    [
-      fmt(all.n - noRek.length) + " dari " + fmt(all.n) + " guru memiliki data rekening lengkap (bank, nomor rekening, nama sesuai buku rekening)." + (noRek.length ? " " + fmt(noRek.length) + " guru belum lengkap dan perlu dilengkapi sebelum transfer." : ""),
-      fmt(withNpwp.length) + " guru memiliki NPWP; " + fmt(noNpwp.length) + " guru tidak memiliki NPWP sehingga dipotong PPh 6%.",
-      fmt(all.n - noNik.length) + " dari " + fmt(all.n) + " guru memiliki NIK pada master data." + (noNik.length ? " " + fmt(noNik.length) + " guru belum memiliki NIK." : ""),
-      kategoriMismatch.length ? fmt(kategoriMismatch.length) + " guru memiliki kategori pada master data yang tidak sesuai dengan kategori periode dan perlu dikoreksi." : "Seluruh penerima memiliki kategori yang sesuai dengan kategori periode."
-    ].forEach(t => children.push(bullet(t)));
-    if (noRek.length) {
-      children.push(spacer());
-      children.push(tbl(["No", "Nama", "PEG ID", "Kab/Kota", "Yang belum lengkap"], [600, 3000, 1800, 2238, 2000], noRek.slice(0, 200).map((r, i) => ({ cells: [i + 1, r.nama, r.peg_id, r.kab_kota || "", [!r.bank && "Bank", !r.no_rekening && "No. rekening", !r.nama_rekening && "Nama rekening"].filter(Boolean).join(", ")] }))));
-      if (noRek.length > 200) children.push(para("(Daftar dipotong 200 baris pertama dari " + fmt(noRek.length) + " guru.)"));
-    }
-
-    // ---- VI ----
-    children.push(h1("VI. KELENGKAPAN DOKUMEN PERTANGGUNGJAWABAN"));
-    children.push(para("Dokumen berikut wajib tersimpan sebagai bahan pemeriksaan. Beri tanda pada kolom Ada setelah diperiksa."));
-    const docRows = [
-      ["SK Penetapan Penerima TPG (S36e) beserta Lampiran, ditandatangani Kepala Kanwil", "V.B.6b", ""],
-      ["Nominatif pembayaran per kelompok pencairan, ditandatangani PPK dan Bendahara", "V.B.6", ""],
-      ["Daftar PEG ID layak bayar dari EMIS GTK (ekspor atau tangkapan layar)", "IV; V.B.2", ""],
-      ["SKAKPT bulanan penerima, diarsipkan digital oleh madrasah", "IV.A.10; V.B.7a", ""],
-      hasDes ? ["SPTJM bermaterai Rp10.000 untuk pembayaran bulan Desember", "IV.A.11; V.B.8", ""] : null,
-      ["Bukti transfer atau rekening koran penyaluran ke guru", "V.B.1", ""],
-      ["Bukti potong dan bukti setor PPh Pasal 21", "V.E.2", ""],
-      ["Dokumen cuti, dispensasi atau penghentian pembayaran, bila ada guru yang terkait", "III.C; V.B.12-15", ""],
-      ["Laporan penyaluran melalui EMIS GTK", "VI.B", ""],
-      ["Laporan ini", "VI.A", ""]
-    ].filter(Boolean).map((r, i) => ({ cells: [i + 1, r[0], r[1], "☐"] }));
-    children.push(tbl(["No", "Dokumen", "Dasar Juknis", "Ada"], [600, 6038, 1900, 1100], docRows));
-
-    // ---- VII ----
-    children.push(h1("VII. KENDALA DAN TINDAK LANJUT"));
-    children.push(tbl(["No", "Kendala", "Tindak Lanjut", "Status"], [600, 3800, 3638, 1600], [1, 2, 3].map(n => ({ cells: [n, " ", " ", " "] }))));
-    children.push(h1("VIII. PENUTUP"));
-    children.push(para("Demikian laporan proses administrasi dan penyaluran TPG Guru Bukan PNS " + katText + " periode " + bulanLabel + " Tahun " + periode.tahun_anggaran + " ini dibuat dengan sebenarnya untuk dipergunakan sebagaimana mestinya."));
-    const sig = (jab, nama, nip) => new D.TableCell({ borders: {}, width: { size: 3212, type: D.WidthType.DXA }, children: [
-      new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [run(jab)] }), new D.Paragraph({ children: [run(" ")] }), new D.Paragraph({ children: [run(" ")] }), new D.Paragraph({ children: [run(" ")] }),
-      new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [run(nama, { bold: true, underline: {} })] }), new D.Paragraph({ alignment: D.AlignmentType.CENTER, children: [run(nip ? "NIP " + nip : "")] })] });
-    const nb = { style: D.BorderStyle.NONE, size: 0, color: "FFFFFF" };
-    children.push(new D.Paragraph({ children: [run(ttd.tempat + ", " + hariIni)], alignment: D.AlignmentType.RIGHT, spacing: { before: 240, after: 120 }, keepNext: true }));
-    children.push(new D.Table({ width: { size: 9636, type: D.WidthType.DXA }, columnWidths: [3212, 3212, 3212], borders: { top: nb, bottom: nb, left: nb, right: nb, insideHorizontal: nb, insideVertical: nb }, rows: [new D.TableRow({ cantSplit: true, children: [
-      sig("Petugas Penyusun,", getPetugasName() || "........................", ""),
-      sig("Bendahara,", ttd.bendNama, ttd.bendNip),
-      sig("Pejabat Pembuat Komitmen,", ttd.ppkNama, ttd.ppkNip)] })] }));
-
-    const doc = new D.Document({
-      numbering: { config: [{ reference: "dasar", levels: [{ level: 0, format: D.LevelFormat.DECIMAL, text: "%1.", alignment: D.AlignmentType.LEFT, style: { paragraph: { indent: { left: 540, hanging: 360 } } } }] }] },
-      sections: [{
-        properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } },
-        footers: { default: new D.Footer({ children: [new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [new D.TextRun({ children: ["Halaman ", D.PageNumber.CURRENT, " dari ", D.PageNumber.TOTAL_PAGES], font: "Times New Roman", size: 18 })] })] }) },
-        children
-      }]
-    });
-    const blob = await D.Packer.toBlob(doc);
-    downloadBlob(blob, `Laporan_Pencairan_${periode.nama_periode.replace(/\s+/g, "_")}_${periode.kategori}.docx`);
-    logAudit({ aksi: "EXPORT", tabel: "tpg_periode", ringkasan: "Export Laporan Pencairan Word: " + periode.nama_periode });
-    toast("Laporan pencairan diunduh");
-  }
   async function exportSkWord() {
     if (!window.docx) {
       toast("Modul Word sedang memuat, coba lagi sesaat");
@@ -3461,11 +3267,7 @@ function PeriodeDetail({
   }, "Export Lampiran SK - Semua Kelompok (Word)"), /*#__PURE__*/React.createElement("button", {
     className: "secondary",
     onClick: exportSkWord
-  }, "Export Draft SK (Word)"), /*#__PURE__*/React.createElement("button", {
-    className: "secondary",
-    onClick: exportLaporanWord,
-    disabled: validRows.length === 0
-  }, "Export Laporan Pencairan (Word)"), !locked && /*#__PURE__*/React.createElement("button", {
+  }, "Export Draft SK (Word)"), !locked && /*#__PURE__*/React.createElement("button", {
     className: "danger",
     onClick: finalize,
     disabled: validRows.length === 0
